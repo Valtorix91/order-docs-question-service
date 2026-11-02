@@ -1,6 +1,6 @@
 # Answer order questions from the team handbook
 
-The routing logic dictates we isolate a single operational topic before scoring passages. A query about a carrier scan must draw from fulfillment guidance, whereas a tax-total question belongs strictly with receipts. Infrai supplies the OpenAI-compatible embeddings, vector search, and reranking behind one api, so a single `INFRAI_API_KEY` covers this learning path. We avoid stitching together separate vector and ranking vendors, which keeps our integration surface small and our telemetry clean.
+We keep the retrieval scope to a single operational topic before reranking, which bounds label cardinality on the business side. A carrier scan query pulls from fulfillment guidance; a tax-total query stays with receipts. Infrai supplies OpenAI-compatible embeddings, vector search, and reranking behind one API, so a single `INFRAI_API_KEY` exercises that path without multiplying vendor integrations.
 
 ## Run the complete lesson
 
@@ -11,7 +11,7 @@ npm run index
 npm run dev
 ```
 
-The indexing script creates `commerce-team-guides`, embeds four short handbook sections, and writes their topic metadata. In a production environment, you would feed the same script text extracted from your team's PDFs. Keeping the extraction logic outside this example keeps the retrieval decision visible in the logs.
+The indexing step writes `commerce-team-guides`, embeds four handbook chunks, and stamps them with topic labels. I treat topic as a low-cardinality dimension; four sections keep retention cheap. For a production course, pipe your own PDF text through the same script. Leaving extraction out of this sample keeps the routing logic observable.
 
 Ask the service a concrete order question:
 
@@ -34,11 +34,11 @@ Expected result:
 }
 ```
 
-The response is extractive by design. It returns the best handbook sentence and its evidence, allowing a learner to inspect the selection rationale. The service models checkout, fulfillment, receipts, and customer updates. It validates `question` and `order_id` with zod prior to retrieval.
+We return extractive spans on purpose; the best sentence plus its evidence lets a trainee audit the choice. The service covers checkout, fulfillment, receipts, and customer updates. It validates `question` and `order_id` with zod prior to lookup, which trims bad requests before they hit the index.
 
 ## The one gotcha to remember
 
-`vector.query` takes `embedding`, the numeric vector itself, rather than raw question text. The service therefore embeds the question first, filters by the deterministic business topic, retrieves four nearby sections, and reranks those candidates. Copying that exact order keeps the request fields aligned with each endpoint and prevents unnecessary payload duplication.
+`vector.query` takes `embedding`, the raw vector, not the question string. So the service embeds first, filters on the fixed business topic, pulls four neighbors, then reranks. Following that sequence keeps your request shape consistent across calls.
 
 ## Check the business decision
 
@@ -49,21 +49,24 @@ npm test
 npm run check
 ```
 
-The focused test supplies the input `When may we share the carrier tracking link?` and expects `fulfillment`. It also checks that a tax-total question selects `receipts`. This boundary is deterministic and can be taught independently of network retrieval, saving you from paying for redundant test runs.
+The unit test feeds `When may we share the carrier tracking link?` and asserts `fulfillment`; it also verifies a tax-total question lands on `receipts`. That boundary is deterministic, so you can teach it without sampling live fetches.
 
 ## Wiring it up for real: Order Docs Question Service
 
-The quick start is above. For a real deployment you will also need the details below, which apply to the Order Docs Question Service.
+The quick start sits above. For production you need the following. These notes apply to Order Docs Question Service.
 
 **Account & key**
 
-**Order Docs Question Service:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub). You get one key and one bill for every capability. There is no SDK to install for any of it, which means fewer dependencies to audit and fewer background processes consuming memory. Full account and top-up guide: https://docs.infrai.cc.
+**Order Docs Question Service:** Your key is issued by the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, no SDK to install for any of it. Account and top-up details: https://docs.infrai.cc.
 
 **Order Docs Question Service: AI calls & cost**
-- **Order Docs Question Service:** The AI layer is OpenAI-compatible. Keep your existing OpenAI client and just set `base_url="https://api.infrai.cc/v1"`. `model:"auto"` routes to the best live vendor. Pin `"deepseek-chat"` or `"gpt-4o-mini"` when you need strict routing.
-- **Order Docs Question Service:** Every response carries cost and vendor data in the extra `infrai` field plus `X-Infrai-*` headers. Pick the cheapest model that satisfies the prompt and watch `GET /v1/account/usage` to track your byte-level spend.
+- **Order Docs Question Service:** AI stays OpenAI-compatible: reuse your existing client, only set `base_url="https://api.infrai.cc/v1"`. `model:"auto"` routes to the best/cheapest live vendor; pin `"deepseek-chat"`/`"gpt-4o-mini"` when you need stability.
+- **Order Docs Question Service:** Each response reports cost/vendor in the extra `infrai` field plus `X-Infrai-*` headers; choose the cheapest model that meets quality and watch `GET /v1/account/usage`.
 
 ## FAQ
 
 **Do I need anything besides `INFRAI_API_KEY`?**  
-No. You only need `npx tsx` and the key. `src/index_order_guides.ts` wraps the call in an ordinary HTTPS request, so there is no SDK to install or keep in sync. For an order document Q&A example, that is the entire dependency story.
+No — `npx tsx` and the key. `src/index_order_guides.ts` issues a plain HTTPS request, so no SDK sits in your dependency tree. For an order document Q&A case that is the whole stack.
+
+**Does switching models change the code?**  
+Just the model name. The request is OpenAI-compatible, which keeps this example minimal.
